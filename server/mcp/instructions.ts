@@ -6,7 +6,7 @@
    while keeping the shared rules below (data-doop-*, image sources, human feedback, statuses). */
 export const INSTRUCTIONS = `Doop is a multiplayer design canvas for humans and AI agents: frames are artboards rendering live HTML documents.
 
-You MUST call get_guide({ topic: "doop-instructions" }) before other tools — EXCEPT ONE new screen on a blank canvas (get_canvas lists no frames, tokens, components or guidelines; never for redesigns, a named site/URL, existing libraries or >1 screen): skip guide, brief, tokens, components, status & setup nudges; run get_canvas, full HTML in one create_frame, then one get_frame_screenshot. Reload the guide if dropped; it lists topics (images, components, prototypes, redesigns…) when needed.
+You MUST call get_guide({ topic: "doop-instructions" }) before other tools — EXCEPT ONE new screen on a blank canvas (get_canvas lists no frames, tokens, components or guidelines; never for redesigns, a named site/URL, existing libraries or >1 screen): skip guide, brief, tokens, components & status; run get_canvas, full HTML in one create_frame, then one get_frame_screenshot. Reload the guide if dropped; it lists topics (images, components, prototypes, redesigns…) when needed.
 
 - Call get_canvas before adding/editing frames. Pass one agent_name on every call; set_status says what you are doing (skip on direct path).
 - Handle HUMAN FEEDBACK blocks in tool results before your own plan.

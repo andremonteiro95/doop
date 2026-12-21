@@ -98,8 +98,14 @@ MCP is pull-only: the server cannot interrupt an agent, so results carry notes t
 - **Human feedback first.** Open feedback from people on the canvas is handed to the agent on its next write
   (and announced, without claiming it, on reads). This is how people steer an agent mid-task.
 - **Reuse and token hints** after a frame write: a block written out several times that should be a component,
-  colours the canvas already has as tokens, a product screen built without the component system.
-- **Nudges**: check a screenshot after a frame write, read the canvas's style guides, set a status.
+  colours the canvas already has as tokens, a product screen built without the component system. On a blank canvas's
+  single-screen direct path (one full-HTML `create_frame` with no `:root` color palette and no existing frames,
+  tokens, components, guidelines or workspace libraries), `get_canvas` omits the empty-tokens brief and `create_frame`
+  / `edit_frame_html` omit the setup and `set_status` nudges while keeping screenshot review, component errors and
+  human feedback.
+- **Nudges**: check a screenshot after a frame write (`REVIEW_NUDGE` on whole-frame writes, a shorter verification
+  reminder on `edit_frame_html`), read the canvas's style guides, set a status (nudged at most once per active task
+  on `edit_frame_html`).
 
 Screenshots come back only when asked for (`get_frame_screenshot`, `get_component_preview`). Errors are readable
 text, never protocol errors, so the model can correct itself.
