@@ -993,8 +993,16 @@ describe('setting up a component system in one call', () => {
     const entry = { html: '<div></div>', props: [{ name: 'caption', type: 'text' }] }
     const single = await call('create_component', { canvas_id: canvas.id, name: 'Tile', ...entry })
     const batch = await kit(canvas.id, [{ name: 'Card', ...entry }])
+    const fromElement = await call('create_component', {
+      canvas_id: canvas.id,
+      name: 'Panel',
+      frame_id: await framed(canvas.id, '<div data-doop-id="abc123"></div>'),
+      element: 'abc123',
+      props: entry.props,
+    })
     expect.soft(single.text).toContain('“Tile” has no prop “caption”')
     expect.soft(batch.text).toContain('“Card” has no prop “caption”')
+    expect.soft(fromElement.text).toContain('“Panel” has no prop “caption”')
     expect(batch.text).toContain('data-doop-prop="caption"')
   })
 
@@ -1019,6 +1027,8 @@ describe('setting up a component system in one call', () => {
     const frameId = placed.data.frame.id
     expect(renderedHtml(frameId)).toMatch(/<a [^>]*data-active="true"/)
     expect(renderedHtml(frameId)).toContain('font-weight: bold')
+    const read = await call('get_frame', { frame_id: frameId })
+    expect(read.data.html).toMatch(/<doop-use [^>]* active="true"/)
 
     const updated = await call('update_component', {
       canvas_id: canvas.id,
