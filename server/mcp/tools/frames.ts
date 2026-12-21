@@ -1,3 +1,4 @@
+import { agentKeyOf } from '../../../shared/agentIdentity.ts'
 import { inspectFrameInstances, inspectInstances } from '../../agentPropertyEdits.ts'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
@@ -27,6 +28,24 @@ import {
   withGuidelinesNudge,
 } from '../responses.ts'
 import { agentName, type ToolContext } from '../context.ts'
+
+/* Per-process memory of frames created via the blank single-screen direct path —
+   worst case after a restart is one extra set_status nudge, matching guidelinesSeen. */
+const directFrames = new Set<string>()
+const MAX_DIRECT_FRAMES = 500
+
+function markDirectFrame(frameId: string, actor: Parameters<typeof agentKeyOf>[0]) {
+  const key = `${frameId}:${agentKeyOf(actor)}`
+  if (directFrames.size >= MAX_DIRECT_FRAMES && !directFrames.has(key)) {
+    const oldest = directFrames.values().next().value
+    if (oldest !== undefined) directFrames.delete(oldest)
+  }
+  directFrames.add(key)
+}
+
+function isDirectFrame(frameId: string, actor: Parameters<typeof agentKeyOf>[0]): boolean {
+  return directFrames.has(`${frameId}:${agentKeyOf(actor)}`)
+}
 
 export function registerFrameTools(server: McpServer, ctx: ToolContext): void {
   const {
@@ -81,6 +100,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext): void {
         !!canvas &&
         isBlankDirectCanvas(canvas, frame.id) &&
         !hasRootColorPalette(frame.html)
+      if (standalone) markDirectFrame(frame.id, actor)
       const result = withFitNote(
         withComponentNotes(
           withEscapeNote(
@@ -302,7 +322,11 @@ export function registerFrameEditTools(server: McpServer, ctx: ToolContext): voi
       }
       const frame = edited.frame
       const canvas = store.getCanvas(frame.canvasId)
-      const standalone = !!canvas && isBlankDirectCanvas(canvas, frame.id) && !hasRootColorPalette(frame.html)
+      const standalone =
+        isDirectFrame(frame.id, actor) &&
+        !!canvas &&
+        isBlankDirectCanvas(canvas, frame.id) &&
+        !hasRootColorPalette(frame.html)
       const withHumanFeedback = await withFeedback(
         withComponentNotes(textWithNudge({ ok: true, frame: frameSummary(frame) }, EDIT_REVIEW_NUDGE), frame),
         frame.canvasId,

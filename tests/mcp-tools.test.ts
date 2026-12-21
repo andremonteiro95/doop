@@ -733,6 +733,51 @@ describe('single-screen direct path nudges', () => {
       expect(editText).toContain('tighten the hero spacing')
       expect(editText).not.toContain('You have not seen this design yet')
       expect(editText).not.toContain('You have not announced what you are working on')
+
+      /* A different agent editing the same single-frame canvas did not create it via the direct path,
+         so it still gets the set_status reminder (just like editing a human-created screen). */
+      const otherAgentEdit = await client.callTool({
+        name: 'edit_frame_html',
+        arguments: {
+          frame_id: frameId,
+          old_str: 'Get started',
+          new_str: 'Launch',
+          agent_name: 'OtherAgent',
+        },
+      })
+      expect(blocksOf(otherAgentEdit).join('\n')).toContain('You have not announced what you are working on')
+    } finally {
+      await close()
+    }
+  })
+
+  it('keeps set_status nudge when editing an existing human-created single-frame canvas', async () => {
+    const { store } = await import('../server/store.ts')
+    const { EDIT_REVIEW_NUDGE } = await import('../server/mcp/responses.ts')
+    const { client, close } = await pagesClient({
+      id: 'mcp-human-single-frame',
+      ownerId: 'test-owner-id',
+      name: 'HumanScreen',
+      frames: [],
+    })
+    try {
+      const humanFrame = store.createFrame(
+        'mcp-human-single-frame',
+        { name: 'Hero', html: '<main><h1>Welcome</h1></main>', width: 1200, height: 800 },
+        'Owner',
+      )!
+      const edited = await client.callTool({
+        name: 'edit_frame_html',
+        arguments: {
+          frame_id: humanFrame.id,
+          old_str: 'Welcome',
+          new_str: 'Hello',
+          agent_name: 'Claude',
+        },
+      })
+      const editText = blocksOf(edited).join('\n')
+      expect(editText).toContain(EDIT_REVIEW_NUDGE)
+      expect(editText).toContain('You have not announced what you are working on')
     } finally {
       await close()
     }
