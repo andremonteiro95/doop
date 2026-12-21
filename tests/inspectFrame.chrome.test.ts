@@ -85,6 +85,19 @@ describe.skipIf(!findBrowserPath())('inspectFrame', () => {
     expect((await inspectFrame(CLEAN)).problems).toEqual([])
   }, 30_000)
 
+  it('respects intentional crops inside a hidden root', async () => {
+    const screen = frame(`
+      <style>html, body { overflow:hidden; width:400px; height:300px }</style>
+      <div style="position:absolute;left:370px;width:80px;height:80px;background:orange;border-radius:50%"></div>
+      <div style="width:390px;height:60px;border-radius:12px;overflow:hidden">
+        <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="width:520px;height:120px">
+      </div>
+      <div style="overflow:auto;height:80px"><p style="width:550px">Scrollable row</p></div>
+      <div style="overflow:scroll;height:80px"><div style="height:600px">Scrollable column</div></div>
+    `)
+    expect((await inspectFrame(screen)).problems).toEqual([])
+  }, 30_000)
+
   it('reports on the asked-for selectors in place of the outline', async () => {
     const result = await inspectFrame(FAULTY, { selectors: ['.badge', '.missing', 'p[', 'h2, .pill'] })
     expect(result.elements.map((e) => [e.matched, e.text])).toEqual([

@@ -542,36 +542,66 @@ async function inspectOn(page: Page, frame: Frame, options: InspectOptions): Pro
           Array.from(el.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim())
 
         /* what is left of an element's box once every clipping ancestor has cut it */
-        const shownRect = (el: Element): DOMRect => {
+        const shownRect = (el: Element, ignoreRootCrop = false): DOMRect => {
           let { left, top, right, bottom } = el.getBoundingClientRect()
           for (let node = el.parentElement; node; node = node.parentElement) {
             const style = getComputedStyle(node)
             if (style.overflowX === 'visible' && style.overflowY === 'visible') continue
+            const root = ignoreRootCrop && (node === document.body || node === document.documentElement)
             const clip = node.getBoundingClientRect()
-            left = Math.max(left, clip.left)
-            top = Math.max(top, clip.top)
-            right = Math.min(right, clip.right)
-            bottom = Math.min(bottom, clip.bottom)
+            if (!root || style.overflowX === 'auto' || style.overflowX === 'scroll') {
+              left = Math.max(left, clip.left)
+              right = Math.min(right, clip.right)
+            }
+            if (!root || style.overflowY === 'auto' || style.overflowY === 'scroll') {
+              top = Math.max(top, clip.top)
+              bottom = Math.min(bottom, clip.bottom)
+            }
           }
           return new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top))
         }
+        const mediaTags = new Set(['img', 'svg', 'video'])
         const leaves = all.filter(
           (el) =>
             ownText(el) ||
-            ['img', 'svg', 'button', 'input', 'textarea', 'select', 'video'].includes(el.tagName.toLowerCase()),
+            mediaTags.has(el.localName) ||
+            ['button', 'input', 'textarea', 'select'].includes(el.localName),
         )
-        /* Past the left or right edge: each element, since each is its own fix. Past the
-           bottom: one line for the lot, since it is one fix (the frame's height or the
-           page's length), led by the first element it cuts. */
+        const overflowCandidates = new Set(leaves)
+        for (const el of leaves) {
+          if (mediaTags.has(el.localName)) continue
+          for (let region = el.parentElement; region && region !== document.body; region = region.parentElement) {
+            if (region.matches('header, nav, main, section, article, aside, footer')) overflowCandidates.add(region)
+          }
+        }
+        /* A region can extend beyond its text. Report that full extent and omit a child's
+           overflow on edges where a parent already explains it. Summarize the bottom once. */
+        const overflows = new Map<HTMLElement, { left: number; right: number; bottom: number }>()
         let below: { el: HTMLElement; box: ReturnType<typeof boxOf> } | undefined
         let belowCount = 0
         let lowest = 0
-        for (const el of leaves) {
-          const box = boxOf(shownRect(el))
+        for (const el of all) {
+          if (!overflowCandidates.has(el)) continue
+          const box = boxOf(shownRect(el, !mediaTags.has(el.localName)))
           if (!box.width || !box.height) continue
+          const overflow = {
+            left: -box.x,
+            right: box.x + box.width - frameWidth,
+            bottom: box.y + box.height - frameHeight,
+          }
+          if (Math.max(overflow.left, overflow.right, overflow.bottom) <= 1) continue
+          const covered = { left: 1, right: 1, bottom: 1 }
+          for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+            const parentOverflow = overflows.get(parent)
+            if (!parentOverflow) continue
+            covered.left = Math.max(covered.left, parentOverflow.left)
+            covered.right = Math.max(covered.right, parentOverflow.right)
+            covered.bottom = Math.max(covered.bottom, parentOverflow.bottom)
+          }
+          overflows.set(el, overflow)
           const sides = [
-            box.x < -1 && `${-box.x}px past the left edge`,
-            box.x + box.width > frameWidth + 1 && `${box.x + box.width - frameWidth}px past the right edge`,
+            overflow.left > covered.left && `${overflow.left}px past the left edge`,
+            overflow.right > covered.right && `${overflow.right}px past the right edge`,
           ].filter(Boolean)
           if (sides.length)
             report({
@@ -581,7 +611,7 @@ async function inspectOn(page: Page, frame: Frame, options: InspectOptions): Pro
               rect: box,
               detail: sides.join(', '),
             })
-          if (box.y + box.height > frameHeight + 1) {
+          if (overflow.bottom > covered.bottom) {
             belowCount++
             lowest = Math.max(lowest, box.y + box.height)
             if (!below || box.y < below.box.y) below = { el, box }
