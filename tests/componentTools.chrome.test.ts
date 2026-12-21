@@ -988,6 +988,50 @@ describe('setting up a component system in one call', () => {
   const kit = (canvasId: string, components: Record<string, unknown>[]) =>
     call('create_components', { canvas_id: canvasId, components })
 
+  it('names unbound declarations when creating a component alone or in a batch', async () => {
+    const canvas = newCanvas()
+    const entry = { html: '<div></div>', props: [{ name: 'caption', type: 'text' }] }
+    const single = await call('create_component', { canvas_id: canvas.id, name: 'Tile', ...entry })
+    const batch = await kit(canvas.id, [{ name: 'Card', ...entry }])
+    expect.soft(single.text).toContain('“Tile” has no prop “caption”')
+    expect.soft(batch.text).toContain('“Card” has no prop “caption”')
+    expect(batch.text).toContain('data-doop-prop="caption"')
+  })
+
+  it('keeps a boolean CSS variant through creation, use and update', async () => {
+    const canvas = newCanvas()
+    const made = await kit(canvas.id, [
+      {
+        name: 'NavItem',
+        html: '<a class="item" data-doop-prop="label">Home</a>',
+        css: '[data-active="true"] { font-weight: bold }',
+        props: [{ name: 'active', type: 'boolean' }],
+      },
+    ])
+    const placed = await call('create_frame', {
+      canvas_id: canvas.id,
+      name: 'Screen',
+      html: '<html><body><doop-use component="NavItem" active="true"></doop-use></body></html>',
+    })
+    expect.soft(made.data.results[0].component.signature).toContain('active: boolean')
+    expect.soft(placed.text).not.toContain('has no prop “active”')
+    expect(made.text).not.toContain('were not kept')
+    const frameId = placed.data.frame.id
+    expect(renderedHtml(frameId)).toMatch(/<a [^>]*data-active="true"/)
+    expect(renderedHtml(frameId)).toContain('font-weight: bold')
+
+    const updated = await call('update_component', {
+      canvas_id: canvas.id,
+      component: 'NavItem',
+      css: '[data-active="false"] { opacity: 0.5 }',
+    })
+    expect(updated.data.component.signature).toContain('active: boolean')
+    expect(updated.text).not.toContain('were not kept')
+    expect(renderedHtml(frameId)).toContain('opacity: 0.5')
+    const inactive = await framed(canvas.id, '<doop-use component="NavItem"></doop-use>', 'Inactive')
+    expect(renderedHtml(inactive)).toMatch(/<a [^>]*data-active="false"/)
+  })
+
   /* the main's frame pads its component 24px each side: a frame of the size the agent gave cut
      a 64px icon or a 360px card off at the right and the bottom */
   it('sizes each main around the component, the size given being the component’s own', async () => {
