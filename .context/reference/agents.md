@@ -154,6 +154,12 @@ page: [INDEX.md](INDEX.md).
   review or pause, a non-reviewer can call `finish_without_changes` with its reply after reads, status updates or
   reports to Doop. An attempted edit rules this out, even if it failed. Typing “stop” queues a
   prompt like any other. The Stop button stops the actual card. Tests: `residentChecks.test.ts`, `stopCard.test.ts`.
+- The MCP handshake (`server/mcp/instructions.ts`): every agent is sent `INSTRUCTIONS` on connect, held to 2,048
+  characters because older Claude Code cuts there and ChatGPT reads the first 512 most. Those first 512 carry two
+  paths: load `get_guide({ topic: "doop-instructions" })` before other tools, or, for one new screen on a blank
+  canvas, skip the guide, brief, tokens, components and status and go `get_canvas` to one `create_frame` to one
+  `get_frame_screenshot`. `get_guide`'s own description and `cursor-plugin/skills/doop-design/SKILL.md` say the
+  same. Tests: `mcpInstructions.test.ts`, which holds both budgets.
 - Shared tool shapes (`server/agentToolShapes.ts`): every tool both MCP agents and the resident call takes its
   parameters from one zod shape, there or beside its handler (`COMPONENT_TOOLS`). `server/mcp/tools/` registers it with
   its call context (`canvas_id`, `agent_name`); the resident keeps each one in `SHARED_PARAMETERS` (`server/resident/toolSchemas.ts`, typed so a

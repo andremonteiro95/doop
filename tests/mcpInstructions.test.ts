@@ -34,6 +34,16 @@ describe('server instructions', () => {
   it('say to load the guide within the first 512 characters', () => {
     expect(INSTRUCTIONS.slice(0, 512)).toContain('get_guide({ topic: "doop-instructions" })')
   })
+
+  /* A client that reads only the first 512 characters is also the one most
+     likely to be asked for a single screen, so both paths fit inside them. */
+  it('give one screen on a blank canvas its whole path within the first 512 characters', () => {
+    const head = INSTRUCTIONS.slice(0, 512)
+    expect(head).toContain('ONE new screen on a blank canvas')
+    expect(head).toContain('get_canvas')
+    expect(head).toContain('one create_frame call')
+    expect(head).toContain('get_frame_screenshot')
+  })
 })
 
 describe('get_guide', () => {

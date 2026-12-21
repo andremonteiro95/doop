@@ -7,9 +7,9 @@ description: Create, inspect, and refine HTML designs on a shared Doop canvas. U
 
 Use the connected `doop` MCP server for Doop work. The server provides the current tool schemas and design guidance; do not substitute local HTML files for edits the user requested on a shared canvas.
 
-1. Call `get_guide({ topic: "doop-instructions" })` before other Doop tools and follow the returned workflow. Reload it if the conversation has lost that context.
+1. One new screen on a blank canvas needs no guide: call `get_canvas`, send the whole document in one `create_frame` call, check it once with `get_frame_screenshot`, and skip the brief, tokens, components and status. For every other task, call `get_guide({ topic: "doop-instructions" })` before other Doop tools and follow the returned workflow. Reload it if the conversation has lost that context.
 2. Use the canvas ID from the user's `/c/<id>` URL or explicit canvas ID. If they have not identified a canvas, use the available discovery tools and ask them to choose when the target is ambiguous. Do not guess or create a replacement canvas for an existing design.
-3. Pick one `agent_name` and keep it consistent. Read the canvas with `get_canvas`, then fetch its relevant guidelines before designing. Announce progress with `set_status` as described by the server.
+3. Pick one `agent_name` and keep it consistent. Read the canvas with `get_canvas`, then fetch its relevant guidelines before designing. Announce progress with `set_status` on multi-step work, as described by the server.
 4. Make the requested changes through the available Doop tools. Inspect the rendered result with `get_frame_screenshot`, correct visual issues, and respond to feedback from people on the canvas. Clear your status when finished.
 5. When the user asks to implement a Doop design in their codebase, inspect the source frame and its screenshot first, then follow the repository's conventions. Modify the shared canvas only when the user requests design changes.
 6. Finish with a link to the canvas and a brief description of the work completed.
