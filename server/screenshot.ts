@@ -632,15 +632,29 @@ async function inspectOn(page: Page, frame: Frame, options: InspectOptions | 'la
           })
         /* text its own box cuts off; an image a rounded card crops is meant to be */
         const texts = leaves.filter(ownText)
+        const clippers = new Map<HTMLElement, CSSStyleDeclaration>()
         for (const el of all) {
-          if (layoutOnly && problems.length >= maxProblems) break
           const style = getComputedStyle(el)
           if (style.overflowX === 'visible' && style.overflowY === 'visible') continue
           if (['auto', 'scroll'].includes(style.overflowX) || ['auto', 'scroll'].includes(style.overflowY)) continue
+          clippers.set(el, style)
+        }
+        const textsByClipper = new Map<HTMLElement, HTMLElement[]>()
+        for (const text of texts) {
+          for (let box: HTMLElement | null = text; box; box = box.parentElement) {
+            if (!clippers.has(box)) continue
+            const list = textsByClipper.get(box)
+            if (list) list.push(text)
+            else textsByClipper.set(box, [text])
+          }
+        }
+        for (const [el, style] of clippers) {
+          if (layoutOnly && problems.length >= maxProblems) break
+          const candidatesInBox = textsByClipper.get(el)
+          if (!candidatesInBox) continue
           const bounds = el.getBoundingClientRect()
           let excess = ''
-          const cut = texts.find((text) => {
-            if (text !== el && !el.contains(text)) return false
+          const cut = candidatesInBox.find((text) => {
             /* An inner scroller or crop has already hidden part of the text. */
             const rect = text === el ? bounds : shownRect(text, false, el)
             if (!rect.width || !rect.height) return false

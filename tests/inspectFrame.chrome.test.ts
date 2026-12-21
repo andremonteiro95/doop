@@ -169,6 +169,21 @@ describe.skipIf(!findBrowserPath())('inspectFrame', () => {
     }
   }, 30_000)
 
+  it('finds a single clipped card among many clean overflow-hidden cards', async () => {
+    const cleanCards = Array.from(
+      { length: 80 },
+      (_, i) => `<div class="card" style="width:120px;height:24px;overflow:hidden"><span>Card ${i}</span></div>`,
+    ).join('')
+    const clippedCard =
+      '<div id="last-card" style="width:40px;height:24px;overflow:hidden"><div style="width:90px">Overflowing title</div></div>'
+    const result = await inspectFrame(
+      frame(`<div style="display:flex;flex-wrap:wrap;gap:4px">${cleanCards}${clippedCard}</div>`),
+    )
+    expect(result.problems.filter((p) => p.type === 'clipped')).toEqual([
+      expect.objectContaining({ selector: '#last-card', type: 'clipped' }),
+    ])
+  }, 30_000)
+
   it('is an MCP tool', async () => {
     const actions = await import('../server/actions.ts')
     const { buildMcpServer } = await import('../server/mcp.ts')
