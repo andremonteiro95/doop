@@ -134,6 +134,39 @@ describe.skipIf(!findBrowserPath())('inspectFrame', () => {
     expect(result.unmatched ?? []).toEqual([])
   }, 30_000)
 
+  it('adds only measured layout faults to the same cached screenshot', async () => {
+    const actions = await import('../server/actions.ts')
+    const { buildMcpServer } = await import('../server/mcp.ts')
+    const canvas = store.createCanvas('screenshots', 'owner')
+    const owner = actions.resolveActor({ name: 'Owner', kind: 'user' })
+    const html = frame(`
+      <style>body { overflow:hidden; width:400px; height:300px }</style>
+      <aside id="queue" style="position:absolute;left:359px;width:100px">Queue</aside>
+      <div id="crop" style="width:60px;overflow:hidden"><div style="width:85px">Label</div></div>
+      <span style="position:absolute;top:80px">One</span><span style="position:absolute;top:80px">Two</span>
+    `).html
+    const made = actions.createFrame(canvas.id, { name: 'Screen', html, width: 400, height: 300 }, owner)!
+    const client = new Client({ name: 'layout-test', version: '1.0.0' })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    await buildMcpServer('Owner', 'owner').connect(b)
+    await client.connect(a)
+    const shot = () => client.callTool({ name: 'get_frame_screenshot', arguments: { frame_id: made.id, scale: 2 } })
+    try {
+      const first = await shot()
+      expect(first.content).toMatchObject([
+        { type: 'image', mimeType: 'image/jpeg' },
+        {
+          type: 'text',
+          text: expect.stringContaining('\nLAYOUT: #queue 59px past the right edge\n#crop clipped 25px right'),
+        },
+      ])
+      expect(JSON.stringify(first.content)).not.toContain('overlap')
+      expect((await shot()).content).toEqual(first.content)
+    } finally {
+      await client.close()
+    }
+  }, 30_000)
+
   it('is an MCP tool', async () => {
     const actions = await import('../server/actions.ts')
     const { buildMcpServer } = await import('../server/mcp.ts')
