@@ -1042,6 +1042,24 @@ describe('setting up a component system in one call', () => {
     expect(renderedHtml(inactive)).toMatch(/<a [^>]*data-active="false"/)
   })
 
+  it('gives a bound boolean prop its default root data attribute', async () => {
+    const canvas = newCanvas()
+    const made = await call('create_component', {
+      canvas_id: canvas.id,
+      name: 'Toggle',
+      html: '<button aria-pressed="false" data-doop-prop="aria-pressed:active">Mute</button>',
+      css: '[data-active="false"] { opacity: 0.6 } [data-active="true"] { opacity: 1 }',
+      props: [{ name: 'active', type: 'boolean' }],
+    })
+    expect(made.text).not.toContain('were not kept')
+    const inactive = await framed(canvas.id, '<doop-use component="Toggle"></doop-use>', 'InactiveToggle')
+    expect(renderedHtml(inactive)).toMatch(/<button [^>]*data-active="false"/)
+    expect(renderedHtml(inactive)).toMatch(/<button [^>]*aria-pressed="false"/)
+    const active = await framed(canvas.id, '<doop-use component="Toggle" active="true"></doop-use>', 'ActiveToggle')
+    expect(renderedHtml(active)).toMatch(/<button [^>]*data-active="true"/)
+    expect(renderedHtml(active)).toMatch(/<button [^>]*aria-pressed="true"/)
+  })
+
   /* the main's frame pads its component 24px each side: a frame of the size the agent gave cut
      a 64px icon or a 360px card off at the right and the bottom */
   it('sizes each main around the component, the size given being the component’s own', async () => {

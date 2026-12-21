@@ -2301,9 +2301,13 @@ export function derivePropsAndSlots(
   }
   // Keep the defaults derived from existing bindings and conditions above.
   for (const prop of declared) {
-    if (prop.type === 'boolean' && rootVariantAttribute(prop) && !props.has(prop.name)) {
+    if (prop.type !== 'boolean' || !rootVariantAttribute(prop)) continue
+    const existing = props.get(prop.name)
+    if (!existing) {
       const { name, type, default: fallback, ...metadata } = prop
       props.set(name, { name, type, default: fallback ?? 'false', ...metadata })
+    } else if (existing.type === 'boolean' && existing.default === undefined) {
+      props.set(prop.name, { ...existing, default: prop.default ?? 'false' })
     }
   }
   return { props: [...props.values()], slots }
