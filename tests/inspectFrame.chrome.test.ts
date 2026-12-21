@@ -92,8 +92,10 @@ describe.skipIf(!findBrowserPath())('inspectFrame', () => {
       <div style="width:390px;height:60px;border-radius:12px;overflow:hidden">
         <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="width:520px;height:120px">
       </div>
-      <div style="overflow:auto;height:80px"><p style="width:550px">Scrollable row</p></div>
-      <div style="overflow:scroll;height:80px"><div style="height:600px">Scrollable column</div></div>
+      <div style="overflow:hidden">
+        <div style="overflow:auto;height:80px"><p style="width:550px">Scrollable row</p></div>
+        <div style="overflow:scroll;height:80px"><div style="height:600px">Scrollable column</div></div>
+      </div>
     `)
     expect((await inspectFrame(screen)).problems).toEqual([])
   }, 30_000)

@@ -358,16 +358,21 @@ export interface InspectOptions {
 /** A compact, rendered representation for agents. It intentionally relies on
  * visible text, semantics, geometry and computed styles rather than classes. */
 export function inspectFrame(frame: Frame, options: InspectOptions = {}): Promise<FrameInspection> {
-  return renderer.withPage('inspecting the frame', RENDER_TIMEOUT_MS, (page) => inspectOn(page, frame, options))
+  return renderer.withPage('inspecting the frame', RENDER_TIMEOUT_MS, async (page) => {
+    await loadFrameInto(page, frame)
+    return inspectOn(page, frame, options)
+  })
 }
 
 const MAX_PROBLEMS = 30
 
-async function inspectOn(page: Page, frame: Frame, options: InspectOptions): Promise<FrameInspection> {
-  await loadFrameInto(page, frame)
+/* An already loaded page. Screenshots only need the first few edge and clipping
+   faults, so skip the outline, design sampling and pairwise overlap checks. */
+async function inspectOn(page: Page, frame: Frame, options: InspectOptions | 'layout'): Promise<FrameInspection> {
+  const layoutOnly = options === 'layout'
   {
     const inspection = await page.evaluate(
-      ({ asked, frameWidth, frameHeight, maxProblems }) => {
+      ({ asked, frameWidth, frameHeight, maxProblems, layoutOnly }) => {
         const MAX_ELEMENTS = 64
         const MAX_STYLE_SAMPLES = 500
         const semanticTags = new Set([
@@ -455,7 +460,8 @@ async function inspectOn(page: Page, frame: Frame, options: InspectOptions): Pro
         }
 
         const all = Array.from(document.body.querySelectorAll('*')).filter(visible)
-        for (const el of all.slice(0, MAX_STYLE_SAMPLES)) {
+        const outline = layoutOnly ? [] : all
+        for (const el of outline.slice(0, MAX_STYLE_SAMPLES)) {
           const style = getComputedStyle(el)
           bump(counts.colors, normalizedColor(style.color))
           bump(counts.backgrounds, normalizedColor(style.backgroundColor))
@@ -465,7 +471,7 @@ async function inspectOn(page: Page, frame: Frame, options: InspectOptions): Pro
           if (style.boxShadow !== 'none') bump(counts.shadows, style.boxShadow)
         }
 
-        const semantic = all
+        const semantic = outline
           .filter((el) => semanticTags.has(el.tagName.toLowerCase()) || !!el.getAttribute('role'))
           .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
         const candidates: HTMLElement[] = []
@@ -525,16 +531,9 @@ async function inspectOn(page: Page, frame: Frame, options: InspectOptions): Pro
         /* Layout faults. Text and controls are what a reader notices, so overlaps are
          checked between them only: an element with text of its own, an image or a
          control, never one inside the other. */
-        const problems: Array<{
-          type: 'off-frame' | 'clipped' | 'overlap'
-          selector: string
-          other?: string
-          text?: string
-          rect: { x: number; y: number; width: number; height: number }
-          detail: string
-        }> = []
+        const problems: InspectionProblem[] = []
         let problemCount = 0
-        const report = (problem: (typeof problems)[number]) => {
+        const report = (problem: InspectionProblem) => {
           problemCount++
           if (problems.length < maxProblems) problems.push(problem)
         }
@@ -542,9 +541,9 @@ async function inspectOn(page: Page, frame: Frame, options: InspectOptions): Pro
           Array.from(el.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim())
 
         /* what is left of an element's box once every clipping ancestor has cut it */
-        const shownRect = (el: Element, ignoreRootCrop = false): DOMRect => {
+        const shownRect = (el: Element, ignoreRootCrop = false, stopAt?: Element): DOMRect => {
           let { left, top, right, bottom } = el.getBoundingClientRect()
-          for (let node = el.parentElement; node; node = node.parentElement) {
+          for (let node = el.parentElement; node && node !== stopAt; node = node.parentElement) {
             const style = getComputedStyle(node)
             if (style.overflowX === 'visible' && style.overflowY === 'visible') continue
             const root = ignoreRootCrop && (node === document.body || node === document.documentElement)
@@ -581,13 +580,15 @@ async function inspectOn(page: Page, frame: Frame, options: InspectOptions): Pro
         let belowCount = 0
         let lowest = 0
         for (const el of all) {
+          if (layoutOnly && problems.length >= maxProblems) break
           if (!overflowCandidates.has(el)) continue
-          const box = boxOf(shownRect(el, !mediaTags.has(el.localName)))
+          const rect = shownRect(el, !mediaTags.has(el.localName))
+          const box = boxOf(rect)
           if (!box.width || !box.height) continue
           const overflow = {
             left: -box.x,
-            right: box.x + box.width - frameWidth,
-            bottom: box.y + box.height - frameHeight,
+            right: Math.round(rect.right + scrollX) - frameWidth,
+            bottom: Math.round(rect.bottom + scrollY) - frameHeight,
           }
           if (Math.max(overflow.left, overflow.right, overflow.bottom) <= 1) continue
           const covered = { left: 1, right: 1, bottom: 1 }
@@ -613,8 +614,8 @@ async function inspectOn(page: Page, frame: Frame, options: InspectOptions): Pro
             })
           if (overflow.bottom > covered.bottom) {
             belowCount++
-            lowest = Math.max(lowest, box.y + box.height)
-            if (!below || box.y < below.box.y) below = { el, box }
+            if (!below || (layoutOnly ? overflow.bottom > lowest : box.y < below.box.y)) below = { el, box }
+            lowest = Math.max(lowest, overflow.bottom)
           }
         }
         if (below)
@@ -623,26 +624,38 @@ async function inspectOn(page: Page, frame: Frame, options: InspectOptions): Pro
             selector: selectorFor(below.el),
             text: cleanText(below.el.innerText, 80),
             rect: below.box,
-            detail: `content runs ${lowest - frameHeight}px below the frame's ${frameHeight}px height (${belowCount} element${
-              belowCount === 1 ? '' : 's'
-            }, from this one down): raise the frame's height or shorten the content`,
+            detail: layoutOnly
+              ? `${lowest}px past the bottom edge`
+              : `content runs ${lowest}px below the frame's ${frameHeight}px height (${belowCount} element${
+                  belowCount === 1 ? '' : 's'
+                }, from this one down): raise the frame's height or shorten the content`,
           })
         /* text its own box cuts off; an image a rounded card crops is meant to be */
         const texts = leaves.filter(ownText)
         for (const el of all) {
+          if (layoutOnly && problems.length >= maxProblems) break
           const style = getComputedStyle(el)
           if (style.overflowX === 'visible' && style.overflowY === 'visible') continue
           if (['auto', 'scroll'].includes(style.overflowX) || ['auto', 'scroll'].includes(style.overflowY)) continue
           const bounds = el.getBoundingClientRect()
+          let excess = ''
           const cut = texts.find((text) => {
             if (text !== el && !el.contains(text)) return false
-            const rect = text.getBoundingClientRect()
-            return (
-              rect.right > bounds.right + 1 ||
-              rect.bottom > bounds.bottom + 1 ||
-              rect.left < bounds.left - 1 ||
-              (text === el && (text.scrollWidth > text.clientWidth + 1 || text.scrollHeight > text.clientHeight + 1))
-            )
+            /* An inner scroller or crop has already hidden part of the text. */
+            const rect = text === el ? bounds : shownRect(text, false, el)
+            if (!rect.width || !rect.height) return false
+            const horizontal = text === el ? el.scrollWidth - el.clientWidth : 0
+            const left = text === el && style.direction === 'rtl' ? horizontal : bounds.left - rect.left
+            const right = text === el && style.direction !== 'rtl' ? horizontal : rect.right - bounds.right
+            const bottom = text === el ? el.scrollHeight - el.clientHeight : rect.bottom - bounds.bottom
+            excess = [
+              left > 1 && `${Math.round(left)}px left`,
+              right > 1 && `${Math.round(right)}px right`,
+              bottom > 1 && `${Math.round(bottom)}px bottom`,
+            ]
+              .filter(Boolean)
+              .join(', ')
+            return !!excess
           })
           if (!cut) continue
           report({
@@ -650,15 +663,16 @@ async function inspectOn(page: Page, frame: Frame, options: InspectOptions): Pro
             selector: selectorFor(el),
             text: cleanText(cut.innerText, 80),
             rect: boxOf(bounds),
-            detail:
-              style.textOverflow === 'ellipsis'
+            detail: layoutOnly
+              ? `clipped ${excess}`
+              : style.textOverflow === 'ellipsis'
                 ? 'text cut off with an ellipsis'
                 : 'text cut off by the box (overflow)',
           })
         }
         /* each line box of wrapped inline text, not the box around all its lines, which
            covers whatever sits beside the first and last line */
-        const sized = leaves.slice(0, 400).map((el) => {
+        const sized = leaves.slice(0, layoutOnly ? 0 : 400).map((el) => {
           const shown = shownRect(el)
           const lines = Array.from(el.getClientRects())
             .map((r) => {
@@ -734,7 +748,7 @@ async function inspectOn(page: Page, frame: Frame, options: InspectOptions): Pro
             .map(([value]) => value)
         const rootStyle = getComputedStyle(document.documentElement)
         const cssVariables: Record<string, string> = {}
-        for (const name of Array.from(rootStyle)) {
+        for (const name of layoutOnly ? [] : Array.from(rootStyle)) {
           if (!name.startsWith('--') || Object.keys(cssVariables).length >= 40) continue
           const value = rootStyle.getPropertyValue(name).trim()
           if (value && value.length <= 160) cssVariables[name] = value
@@ -758,10 +772,11 @@ async function inspectOn(page: Page, frame: Frame, options: InspectOptions): Pro
         }
       },
       {
-        asked: (options.selectors ?? []).slice(0, 20),
+        layoutOnly,
+        asked: layoutOnly ? [] : (options.selectors ?? []).slice(0, 20),
         frameWidth: Math.round(frame.width),
         frameHeight: Math.round(frame.height),
-        maxProblems: MAX_PROBLEMS,
+        maxProblems: layoutOnly ? 4 : MAX_PROBLEMS,
       },
     )
 
@@ -1037,6 +1052,8 @@ function contentExtent(hug: boolean, rule: string): ContentExtent {
 }
 
 export interface RenderOptions extends PageOptions {
+  /** Agent JPEGs include a note only when this page has measurable layout faults. */
+  onLayout?: (note: string) => void
   delayMs?: number
   /** Agent checks show the end of one-shot animations. */
   finishAnimations?: boolean
@@ -1065,8 +1082,8 @@ export function renderFrame(
       },
       { priority: opts.priority },
     )
-  /* a layer's box is measured in the page, which the endpoint cannot do */
-  if (!quick || opts.layer || !quick.hasRoom()) return onSession()
+  /* Layer boxes and layout checks require DOM access on the capture page. */
+  if (!quick || opts.layer || opts.onLayout || !quick.hasRoom()) return onSession()
   const shot = quickShot(frame, scale, opts)
   if (!canCarrySettleMarker(shot.html)) return onSession()
   return quick.capture(shot).catch((error: unknown) => {
@@ -1216,6 +1233,16 @@ async function screenshotOn(page: Page, frame: Frame, scale: number, opts: Rende
     : height < fullHeight
       ? { x: 0, y: 0, width, height }
       : undefined
+  if (opts.onLayout) {
+    /* A failed diagnostic must not cost the agent its screenshot. */
+    const layout = await inspectOn(page, frame, 'layout').catch(() => undefined)
+    if (layout?.problems.length) {
+      const lines = layout.problems.map(
+        ({ selector, detail }) => `${selector.replace(/\s+/g, ' ').slice(0, 160)} ${detail}`,
+      )
+      opts.onLayout(`LAYOUT: ${lines.join('\n')}`)
+    }
+  }
   const buf = await page.screenshot({
     type,
     /* A clip already fits inside this viewport. Letting Chrome resize it for
