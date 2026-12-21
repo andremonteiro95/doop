@@ -51,6 +51,21 @@ const CLEAN = frame(`
 `)
 
 describe.skipIf(!findBrowserPath())('inspectFrame', () => {
+  it('reports the full width of a queue pushed past an overflow-hidden body', async () => {
+    const screen = frame(
+      `<style>body { width:1200px; height:800px; overflow:hidden }</style>
+       <div style="display:flex">
+         <aside style="flex:none;width:228px">Library</aside>
+         <main style="flex:1;white-space:nowrap"><span style="display:inline-block;width:400px">Now</span><span style="display:inline-block;width:331px">Playing</span></main>
+         <aside id="queue" style="flex:none;width:300px;box-sizing:border-box;padding:20px"><div>Up next</div></aside>
+       </div>`,
+      { width: 1200, height: 800 },
+    )
+    expect((await inspectFrame(screen)).problems).toContainEqual(
+      expect.objectContaining({ type: 'off-frame', selector: '#queue', detail: '59px past the right edge' }),
+    )
+  }, 30_000)
+
   it('reports text past the edge, cut off by its box, and overlapping', async () => {
     const { problems, problemCount } = await inspectFrame(FAULTY)
     const byType = (type: string) => problems.filter((p) => p.type === type)
