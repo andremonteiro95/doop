@@ -76,7 +76,10 @@ system, streaming a frame in sections, checking a screenshot) is convention the 
 layers of text carry it:
 
 - **Server instructions**, a dozen short rules sent when the agent connects. The first one says to call
-  `get_guide` before anything else. They are kept short because clients cut what they are sent.
+  `get_guide` before anything else, except for one new screen on a blank canvas (no frames, tokens, components or
+  guidelines, and not a redesign, named site/URL, existing library or multi-screen request), which goes straight
+  from `get_canvas` to one `create_frame` and one `get_frame_screenshot`. They are kept short because clients cut
+  what they are sent.
 - **The guide**, served by `get_guide`: a main guide (`doop-instructions`) plus topics loaded only when a task
   needs one: components, images, redesigns, comments and agents, prototypes, imported frames, and export.
 

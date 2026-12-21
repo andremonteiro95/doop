@@ -36,13 +36,22 @@ describe('server instructions', () => {
   })
 
   /* A client that reads only the first 512 characters is also the one most
-     likely to be asked for a single screen, so both paths fit inside them. */
-  it('give one screen on a blank canvas its whole path within the first 512 characters', () => {
+     likely to be asked for a single screen, so both paths — including what
+     "blank" means and what stays on the full workflow — fit inside them. */
+  it('bounds the direct single-screen path within the first 512 characters', () => {
     const head = INSTRUCTIONS.slice(0, 512)
     expect(head).toContain('ONE new screen on a blank canvas')
-    expect(head).toContain('get_canvas')
-    expect(head).toContain('one create_frame call')
+    expect(head).toContain('get_canvas lists no frames, tokens, components or guidelines')
+    expect(head).toContain('never for redesigns, a named site/URL, existing libraries or >1 screen')
+    expect(head).toContain('one create_frame')
     expect(head).toContain('get_frame_screenshot')
+  })
+
+  it('keeps the full-path token and streaming rules in the handshake', () => {
+    expect(INSTRUCTIONS).toContain('No tokens yet: create_tokens before the first frame')
+    expect(INSTRUCTIONS).toContain("Never a palette on a frame's :root")
+    expect(INSTRUCTIONS).toContain('stream append_frame_html one section per call')
+    expect(INSTRUCTIONS).toContain('set_status says what you are doing')
   })
 })
 

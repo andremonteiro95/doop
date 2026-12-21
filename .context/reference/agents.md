@@ -155,11 +155,12 @@ page: [INDEX.md](INDEX.md).
   reports to Doop. An attempted edit rules this out, even if it failed. Typing “stop” queues a
   prompt like any other. The Stop button stops the actual card. Tests: `residentChecks.test.ts`, `stopCard.test.ts`.
 - The MCP handshake (`server/mcp/instructions.ts`): every agent is sent `INSTRUCTIONS` on connect, held to 2,048
-  characters because older Claude Code cuts there and ChatGPT reads the first 512 most. Those first 512 carry two
-  paths: load `get_guide({ topic: "doop-instructions" })` before other tools, or, for one new screen on a blank
-  canvas, skip the guide, brief, tokens, components and status and go `get_canvas` to one `create_frame` to one
-  `get_frame_screenshot`. `get_guide`'s own description and `cursor-plugin/skills/doop-design/SKILL.md` say the
-  same. Tests: `mcpInstructions.test.ts`, which holds both budgets.
+  characters because older Claude Code cuts there and ChatGPT reads the first 512 most. Those first 512 carry both
+  paths: load `get_guide({ topic: "doop-instructions" })` first, or — only for one new screen on a blank canvas
+  (`get_canvas` lists no frames, tokens, components or guidelines; never redesigns, named sites/URLs, existing
+  libraries or >1 screen) — go `get_canvas` -> one `create_frame` -> one `get_frame_screenshot`. `get_guide`'s
+  description and `cursor-plugin/skills/doop-design/SKILL.md` point to the same split. Tests: `mcpInstructions.test.ts`,
+  which holds both the 2,048-character and 512-character budgets and pins the exclusions.
 - Shared tool shapes (`server/agentToolShapes.ts`): every tool both MCP agents and the resident call takes its
   parameters from one zod shape, there or beside its handler (`COMPONENT_TOOLS`). `server/mcp/tools/` registers it with
   its call context (`canvas_id`, `agent_name`); the resident keeps each one in `SHARED_PARAMETERS` (`server/resident/toolSchemas.ts`, typed so a
